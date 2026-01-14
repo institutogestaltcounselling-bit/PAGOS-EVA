@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Gestión de Ingresos - Privado</title>
+    <script src="https://cdn.jsdelivr.net/npm/file-saver@2.0.5/dist/FileSaver.min.js"></script>
+    <style>
+        :root { --primary: #2c3e50; --accent: #3498db; --success: #27ae60; --danger: #e74c3c; }
+        body { font-family: 'Segoe UI', sans-serif; background: #f4f7f6; padding: 20px; }
+        .container { max-width: 1100px; margin: auto; background: white; padding: 25px; border-radius: 15px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); }
+        .formulario { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; background: #ebf0f1; padding: 20px; border-radius: 10px; margin-bottom: 20px; align-items: end; }
+        .campo { display: flex; flex-direction: column; gap: 5px; font-size: 13px; font-weight: bold; }
+        input, select { padding: 8px; border: 1px solid #ccc; border-radius: 5px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        th { background: var(--primary); color: white; padding: 10px; text-align: left; }
+        td { padding: 10px; border-bottom: 1px solid #eee; }
+        .btn-add { background: var(--success); color: white; border: none; padding: 10px; border-radius: 5px; cursor: pointer; font-weight: bold; }
+        .btn-report { background: #2ecc71; color: white; border: none; padding: 10px 20px; border-radius: 5px; cursor: pointer; font-weight: bold; }
+        .resumen-final { display: flex; justify-content: space-around; margin-top: 20px; padding: 20px; background: var(--primary); color: white; border-radius: 10px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+        <h1>📊 Panel de Gestión</h1>
+        <button class="btn-report" onclick="exportarWord()">📄 Descargar Informe</button>
+    </div>
+
+    <div class="formulario" style="background: #d5dbdb;">
+        <div class="campo">Nombre del Titular<input type="text" id="titularNom" placeholder="Escribir solo para el informe"></div>
+        <div class="campo">NIF / DNI<input type="text" id="titularNif" placeholder="Escribir solo para el informe"></div>
+    </div>
+
+    <div class="formulario">
+        <div class="campo">Concepto
+            <select id="tipo">
+                <option value="Terapia">Terapia (20€/h)</option>
+                <option value="Comisiones">Comisión (10%)</option>
+                <option value="AECO">Administración (10%)</option>
+            </select>
+        </div>
+        <div class="campo">Fecha<input type="date" id="fecha"></div>
+        <div class="campo">Horas / Base<input type="number" id="valor"></div>
+        <div class="campo">Ref. Pago / Banco<input type="text" id="pagoInfo"></div>
+        <div class="campo">Observaciones<input type="text" id="obs"></div>
+        <button class="btn-add" onclick="agregarFila()">➕ Añadir</button>
+    </div>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Concepto</th>
+                <th>Fecha</th>
+                <th>Bruto</th>
+                <th>IVA (21%)</th>
+                <th>IRPF (15%)</th>
+                <th>Neto</th>
+                <th>Estado</th>
+                <th>Borrar</th>
+            </tr>
+        </thead>
+        <tbody id="cuerpoTabla"></tbody>
+    </table>
+
+    <div class="resumen-final" id="totales"></div>
+</div>
+
+<script>
+    let misDatos = JSON.parse(localStorage.getItem('datos_privados_igc')) || [];
+
+    function agregarFila() {
+        const tipo = document.getElementById('tipo').value;
+        const fecha = document.getElementById('fecha').value;
+        const valor = parseFloat(document.getElementById('valor').value);
+        const pagoInfo = document.getElementById('pagoInfo').value;
+        const obs = document.getElementById('obs').value;
+
+        if (!fecha || !valor) return alert("Completa fecha y valor");
+
+        misDatos.push({ id: Date.now(), tipo, fecha, valor, pagoInfo, obs, estado: "Pendiente" });
+        guardarYRender();
+        document.getElementById('valor').value = "";
+    }
+
+    function guardarYRender() {
+        localStorage.setItem('datos_privados_igc', JSON.stringify(misDatos));
+        const cuerpo = document.getElementById('cuerpoTabla');
+        cuerpo.innerHTML = "";
+        let tPagado = 0, tPendiente = 0;
+
+        misDatos.forEach(item => {
+            const bruto = (item.tipo === "Terapia") ? item.valor * 20 : item.valor * 0.10;
+            const iva = bruto * 0.21;
+            const irpf = bruto * 0.15;
+            const neto = bruto + iva - irpf;
+
+            if(item.estado === "Pagado") tPagado += neto; else tPendiente += neto;
+
+            cuerpo.innerHTML += `
+                <tr>
+                    <td><strong>${item.tipo}</strong><br><small>${item.obs}</small></td>
+                    <td>${item.fecha}</td>
+                    <td>${bruto.toFixed(2)}€</td>
+                    <td>+${iva.toFixed(2)}€</td>
+                    <td>-${irpf.toFixed(2)}€</td>
+                    <td><strong>${neto.toFixed(2)}€</strong></td>
+                    <td><button onclick="toggleEstado(${item.id})" style="cursor:pointer; background:${item.estado==='Pagado'?'#d4efdf':'#fdebd0'}">${item.estado}</button></td>
+                    <td><button onclick="borrar(${item.id})">🗑️</button></td>
+                </tr>`;
+        });
+
+        document.getElementById('totales').innerHTML = `
+            <div>COBRADO: ${tPagado.toFixed(2)}€</div>
+            <div>PENDIENTE: ${tPendiente.toFixed(2)}€</div>
+        `;
+    }
+
+    function toggleEstado(id) {
+        const i = misDatos.find(x => x.id === id);
+        i.estado = (i.estado === "Pendiente") ? "Pagado" : "Pendiente";
+        guardarYRender();
+    }
+
+    function borrar(id) { if(confirm("¿Borrar?")) { misDatos = misDatos.filter(x => x.id !== id); guardarYRender(); } }
+
+    function exportarWord() {
+        const nombre = document.getElementById('titularNom').value || "TITULAR NO ESPECIFICADO";
+        const nif = document.getElementById('titularNif').value || "NIF NO ESPECIFICADO";
+        
+        let lineas = `INFORME DE CONTROL DE INGRESOS\n`;
+        lineas += `TITULAR: ${nombre}\nNIF: ${nif}\n`;
+        lineas += `Fecha del informe: ${new Date().toLocaleDateString()}\n`;
+        lineas += `--------------------------------------------------\n\n`;
+
+        misDatos.forEach(i => {
+            const bruto = (i.tipo === "Terapia") ? i.valor * 20 : i.valor * 0.10;
+            const neto = bruto + (bruto * 0.06);
+            lineas += `[${i.fecha}] ${i.tipo}: ${neto.toFixed(2)}€ (${i.estado})\n`;
+            if(i.pagoInfo) lineas += `   Ref: ${i.pagoInfo}\n`;
+        });
+
+        const blob = new Blob([lineas], { type: "application/msword" });
+        saveAs(blob, "Informe_Ingresos.doc");
+    }
+
+    guardarYRender();
+</script>
+</body>
+</html>
